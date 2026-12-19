@@ -1602,11 +1602,10 @@
     }
     .product-modes {
         display: grid;
-        grid-template-columns: 1fr 1fr;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
         gap: 14px;
     }
     .product-modes button {
-        aspect-ratio: 1;
         display: flex;
         flex-direction: column;
         align-items: flex-start;
@@ -2211,11 +2210,6 @@
         }
     }
     @media (max-width: 767px) {
-        .product-modes button {
-            min-height: 168px;
-            aspect-ratio: 1;
-            padding: 12px;
-        }
         .product-modes strong {
             font-size: 15px;
             line-height: 1.4;
@@ -2271,12 +2265,10 @@
         position: relative;
         padding: 20px;
         gap: 14px;
-        aspect-ratio: 1;
         min-height: 250px;
         justify-content: space-between;
         border: 1px solid var(--product-border);
         background: #fdfcfe;
-        overflow: hidden;
     }
     .product-modes button.monthly-mode {
         --product-accent: #3475bd;
@@ -2371,10 +2363,12 @@
     }
     .product-modes .product-bottom {
         display: flex;
+        flex-wrap: wrap;
         align-items: baseline;
         justify-content: space-between;
         gap: 8px;
         width: 100%;
+        margin-top: auto;
         padding-top: 12px;
         border-top: 1px solid var(--product-border);
     }
@@ -2447,8 +2441,6 @@
         .product-modes button {
             padding: 13px;
             gap: 12px;
-            min-height: 250px;
-            aspect-ratio: 1;
         }
         .product-modes .product-icon {
             width: 36px;
@@ -2461,7 +2453,6 @@
             font-size: 12px;
         }
         .product-modes .product-bottom {
-            flex-wrap: wrap;
             gap: 4px;
             padding-top: 10px;
         }
