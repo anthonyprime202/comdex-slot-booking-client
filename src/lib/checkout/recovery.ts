@@ -1,6 +1,22 @@
-import type { OrderStatus } from '../api'
+import type { OrderStatus, QuoteItem } from '../api'
 
 const key = 'comdex-checkout'
+const bookingKey = 'comdex-checkout-bookings'
+export type ReceiptBooking = Pick<QuoteItem, 'productCode' | 'includeFifthReel'> & QuoteItem['slots'][number]
+
+export function readReceiptBookings(orderId: string): ReceiptBooking[] | undefined {
+  try {
+    const raw = sessionStorage.getItem(bookingKey)
+    const receipt = raw ? JSON.parse(raw) : undefined
+    if (receipt?.orderId === orderId && Array.isArray(receipt.bookings)) return receipt.bookings
+  } catch {}
+}
+
+export function saveReceiptBookings(orderId: string, bookings: ReceiptBooking[]) {
+  try {
+    sessionStorage.setItem(bookingKey, JSON.stringify({ orderId, bookings }))
+  } catch {}
+}
 export interface Attempt {
   checkoutId: string
   cancellationToken?: string

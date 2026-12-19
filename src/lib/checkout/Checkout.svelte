@@ -1,5 +1,6 @@
 <script lang="ts">
     import ComdexLogo from "../components/ComdexLogo.svelte";
+    import { orderSupportUrl } from "../data/brand";
     import {
         readAttempt,
         saveAttempt,
@@ -9,9 +10,13 @@
         isResolved,
         isConfirmedCancellation,
         requestDigest,
+        readReceiptBookings,
+        saveReceiptBookings,
+        type ReceiptBooking,
     } from "./recovery";
     const resultId = new URLSearchParams(location.search).get("result");
     let receipt = $state<OrderStatus>();
+    let receiptBookings = $state<ReceiptBooking[]>();
     let uncertain = $state(false);
     import { onMount } from "svelte";
     import {
@@ -25,6 +30,7 @@
         Pencil,
         Clapperboard,
         Layers3,
+        MessageCircle,
     } from "@lucide/svelte";
     import {
         days,
@@ -55,8 +61,10 @@
     import {
         money,
         monthName,
+        dailyLabel,
         label,
         key,
+        overlaps,
         occurrences,
         validGstin,
         timeNames,
@@ -69,6 +77,7 @@
         ),
         availability = $state<Availability>(),
         month = $state(""),
+        expandedMonths = $state<string[]>([]),
         promotions = $state<Promotion[]>([]),
         membership = $state(true),
         busy = $state(false),
@@ -136,8 +145,9 @@
                 i.slots.some(
                     (slot) =>
                         slot.month === p.month &&
+                        slot.time === p.time &&
                         (p.productCode === "daily_promo" ||
-                            (slot.day === p.day && slot.time === p.time)),
+                            slot.day === p.day),
                 ),
         );
     }
@@ -295,6 +305,7 @@
             const current = await getOrderStatus(id, statusAbort.signal);
             if (disposed) return;
             if (current.orderId !== id) throw Error();
+            receiptBookings = readReceiptBookings(id);
             if (saved?.orderId === id) attempt = saved;
             if (resultId) {
                 if (saved?.orderId === id && !saved.cancellationRequested && isResolved(current))
@@ -397,19 +408,38 @@
             abort.abort();
         };
     });
-    function blocked(day: Day, time: Time) {
-        return (
-            weekly?.bookedSlots.some((s) => s.day === day && s.time === time) ||
-            promotions.some(
-                (p) => p.month === month && p.productCode === "daily_promo",
-            )
-        );
+    function cartConflict(p: Promotion) {
+        return promotions.some((other) => key(other) !== key(p) && overlaps(p, other));
+    }
+    function selected(p: Promotion) {
+        return promotions.some((other) => key(other) === key(p));
     }
     function toggle(p: Promotion) {
-        promotions = promotions.some((x) => key(x) === key(p))
-            ? promotions.filter((x) => key(x) !== key(p))
-            : [...promotions, p];
+        if (selected(p)) {
+            promotions = promotions.filter((other) => key(other) !== key(p));
+        } else if (!cartConflict(p)) {
+            promotions = [...promotions, p];
+        }
         quote = undefined;
+    }
+    function toggleMonth(value: string) {
+        expandedMonths = expandedMonths.includes(value)
+            ? expandedMonths.filter((month) => month !== value)
+            : [...expandedMonths, value];
+    }
+    function weeklyAvailable(m: Availability["weekly"][number]) {
+        const availableTimes = availability?.monthly.find((entry) => entry.month === m.month)?.availableTimes;
+        const dailyInCart = promotions.filter((p) =>
+            p.productCode === "daily_promo" && p.month === m.month && availableTimes?.includes(p.time)
+        ).length;
+        return m.availableCount - dailyInCart * days.length;
+    }
+    function weeklyBooked(day: Day, time: Time) {
+        const bookings = weekly?.bookedSlots.filter((slot) => slot.day === day) ?? [];
+        if (weekly?.availableCount === 0 || bookings.some((slot) => slot.time === time)) return true;
+        // Weekly entries can omit the time. Monthly availability identifies columns that are free on every weekday.
+        const availableTimes = availability?.monthly.find((entry) => entry.month === month)?.availableTimes ?? [];
+        return !availableTimes.includes(time) && bookings.length >= times.length - availableTimes.length;
     }
     const quickFill = import.meta.env.DEV
         ? () => {
@@ -426,6 +456,7 @@
 
     function gstChanged() {
         business.gstin = business.gstin.toUpperCase().trim();
+        error = "";
         const version = ++lookupVersion;
         clearTimeout(lookupTimer);
         lookupAbort?.abort();
@@ -491,6 +522,10 @@
             quote = undefined;
             if (!uncertain) attempt = newAttempt();
             requestFingerprint = "";
+            if (e.code === "MEMBERSHIP_ALREADY_OWNED") {
+                step = 2;
+                return;
+            }
             try {
                 availability = await getCheckoutAvailability();
             } catch {}
@@ -582,6 +617,9 @@
                     whatsapp: business.whatsapp,
                     email: business.email,
                 };
+                const bookings = quote.items.flatMap(({ productCode, includeFifthReel, slots }) =>
+                    slots.length ? [{ ...slots[0], productCode, includeFifthReel }] : [],
+                );
                 const digest = await requestDigest(JSON.stringify(request));
                 const saved = readAttempt();
                 if (saved?.orderId) {
@@ -613,6 +651,8 @@
                     }
                     throw e;
                 }
+                receiptBookings = bookings;
+                saveReceiptBookings(order.orderId, bookings);
                 persist();
                 uncertain = false;
             }
@@ -652,11 +692,13 @@
         clearTimeout(pollTimer);
         forgetAttempt(attempt.checkoutId);
         order = undefined;
+        receiptBookings = undefined;
         status = undefined;
         error = "";
         paymentPhase = "";
         uncertain = false;
         promotions = [];
+        expandedMonths = [];
         membership = false;
         quote = undefined;
         quoteFingerprint = "";
@@ -708,11 +750,43 @@
         const slot = item.slots[0];
         return slot
             ? item.productCode === "daily_promo"
-                ? monthName(slot.month)
+                ? dailyLabel(slot)
                 : `${monthName(slot.month)} · ${slot.day} · ${timeNames[slot.time]}`
             : "Promotion booking";
     }
 </script>
+
+{#snippet whatsappSupport(orderId: string)}
+    <a class="whatsapp-support" href={orderSupportUrl(orderId)} target="_blank" rel="noopener noreferrer">
+        <MessageCircle size={17} aria-hidden="true" /> Get help on WhatsApp
+    </a>
+{/snippet}
+
+{#snippet bookedSlots(confirmed: boolean)}
+    {#if receiptBookings?.length}
+        <section class="receipt-slots" aria-label={confirmed ? "Booked slots" : "Reserved slots"}>
+            <h3>{confirmed ? "Booked slots" : "Reserved slots"}</h3>
+            <ul>
+                {#each receiptBookings as slot}
+                    <li>
+                        <strong>{monthName(slot.month)} · {timeNames[slot.time]} IST</strong>
+                        <span>
+                            {#if slot.productCode === "daily_promo"}
+                                Daily promotion · Every day
+                            {:else}
+                                Weekly promotion · {slot.day[0].toUpperCase() + slot.day.slice(1)}s · {slot.includeFifthReel ? "5 reels" : "4 reels"}
+                            {/if}
+                        </span>
+                    </li>
+                {/each}
+            </ul>
+        </section>
+    {:else if receiptBookings}
+        <p>This order has no reel slots.</p>
+    {:else if confirmed}
+        <p>Contact COMDEX with your order ID for slot details.</p>
+    {/if}
+{/snippet}
 
 <svelte:head><title>COMDEX | Checkout</title></svelte:head>
 <div class="checkout-app">
@@ -791,7 +865,7 @@
                                                 : "Weekly promotion"}
                                         </strong><span>
                                             {m === "monthly"
-                                                ? "Every day. All month."
+                                                ? "Publish at the same time every day."
                                                 : "Your brand, every week."}
                                         </span>
                                     </span>
@@ -799,15 +873,16 @@
                                         class="schedule-art"
                                         aria-hidden="true"
                                     >
-                                        {#each Array.from( { length: 28 } ) as _, i}<i
-                                                class:filled={m === "monthly" ||
-                                                    i % 7 === 2}
+                                        {#each Array.from({ length: (m === "monthly" ? times.length : 4) * days.length }) as _, i}<i
+                                                class:filled={m === "monthly"
+                                                    ? Math.floor(i / days.length) === 1
+                                                    : i % days.length === 2}
                                             ></i>{/each}
                                     </span>
                                     <span class="product-bottom">
                                         <b>
                                             {m === "monthly"
-                                                ? "Daily reels"
+                                                ? "1 reel per day"
                                                 : "Weekly reels"}
                                         </b><span>
                                             {productDisabled(modeCode(m))
@@ -824,73 +899,68 @@
                             <p class="hint">This promotion is currently unavailable.</p>
                         {:else if mode === "monthly"}<h2>Select your months</h2>
                             <p class="hint">
-                                Only months with all 21 slots free can be
-                                booked.
+                                Each daily promotion publishes one reel at the
+                                chosen time (IST) every day of the month.
                             </p>
                             <div class="months">
-                                {#each availability.monthly as m}<button
-                                        disabled={m.status !== "available" ||
-                                            promotions.some(
-                                                (p) =>
-                                                    p.month === m.month &&
-                                                    p.productCode ===
-                                                        "weekly_promo",
-                                            )}
-                                        class:selected={promotions.some(
-                                            (p) =>
-                                                p.productCode ===
-                                                    "daily_promo" &&
-                                                p.month === m.month,
-                                        )}
-                                        class:partial={m.status === "partial"}
-                                        class:booked={m.status === "booked"}
-                                        onclick={() =>
-                                            toggle({
-                                                productCode: "daily_promo",
-                                                month: m.month,
-                                            })}
-                                    >
-                                        <strong>
-                                            {monthName(m.month)}
-                                        </strong><span>
-                                            {promotions.some(
-                                                (p) =>
-                                                    p.month === m.month &&
-                                                    p.productCode ===
-                                                        "weekly_promo",
-                                            )
-                                                ? "Weekly selection in cart"
-                                                : m.status === "available"
-                                                  ? "Available · 21 slots"
-                                                  : m.status === "partial"
-                                                    ? "Partially booked"
-                                                    : "Fully booked"}
-                                        </span>
-                                    </button>{/each}
+                                {#each availability.monthly as m (m.month)}
+                                    {@const options = times.map((time) => ({
+                                        productCode: "daily_promo" as const,
+                                        month: m.month,
+                                        time,
+                                    }))}
+                                    {@const remaining = options.filter((p) =>
+                                        m.availableTimes.includes(p.time) && !selected(p) && !cartConflict(p)
+                                    ).length}
+                                    {@const expanded = expandedMonths.includes(m.month)}
+                                    <div class="daily-month">
+                                        <button
+                                            class:selected={expanded}
+                                            aria-expanded={expanded}
+                                            disabled={!expanded && !remaining && !options.some(selected)}
+                                            onclick={() => toggleMonth(m.month)}
+                                        >
+                                            <strong>{monthName(m.month)}</strong>
+                                            <span>{remaining} daily {remaining === 1 ? "time" : "times"} available</span>
+                                        </button>
+                                        {#if expanded}
+                                            <div class="daily-times" role="group" aria-label={`Daily publishing times for ${monthName(m.month)}`}>
+                                                {#each options as p (p.time)}
+                                                    {@const inCart = selected(p)}
+                                                    {@const available = m.availableTimes.includes(p.time)}
+                                                    {@const conflict = cartConflict(p)}
+                                                    <button
+                                                        class:selected={inCart}
+                                                        aria-pressed={inCart}
+                                                        disabled={!inCart && (!available || conflict)}
+                                                        onclick={() => toggle(p)}
+                                                    >
+                                                        <strong>{timeNames[p.time]}</strong>
+                                                        <span>{inCart ? "In cart" : !available ? "Unavailable" : conflict ? "Weekly in cart" : "Available"}</span>
+                                                    </button>
+                                                {/each}
+                                            </div>
+                                        {/if}
+                                    </div>
+                                {/each}
                             </div>
                         {:else}<h2>Choose a month</h2>
                             <div
                                 class="month-options"
                                 aria-label="Booking month"
                             >
-                                {#each availability.weekly as m}<button
+                                {#each availability.weekly as m}
+                                    {@const free = weeklyAvailable(m)}
+                                    <button
                                         class:selected={month === m.month}
                                         onclick={() => (month = m.month)}
                                         aria-pressed={month === m.month}
                                     >
                                         <span
                                             class="status-dot"
-                                            class:unavailable={m.availableCount ===
-                                                0}
+                                            class:unavailable={free === 0}
                                         ></span>{monthName(m.month)}<span>
-                                            {promotions.some(
-                                                (p) =>
-                                                    p.productCode ===
-                                                        "daily_promo" &&
-                                                    p.month === m.month,
-                                            )
-                                                ? "Daily in cart"
-                                                : `${m.availableCount} free`}
+                                            {free} free
                                         </span>
                                     </button>{/each}
                             </div>
@@ -908,32 +978,21 @@
                                         class="day"
                                     >
                                         {day.slice(0, 3)}
-                                    </span>{#each times as time}<button
-                                            disabled={blocked(day, time)}
+                                    </span>{#each times as time}
+                                        {@const p = { productCode: "weekly_promo" as const, month, day, time, includeFifthReel: false }}
+                                        {@const inCart = selected(p)}
+                                        {@const blocked = weeklyBooked(day, time) || cartConflict(p)}
+                                        <button
+                                            disabled={!inCart && blocked}
                                             aria-label={`Every ${day}, ${timeNames[time]}, ${monthName(month)}`}
-                                            aria-pressed={promotions.some(
-                                                (p) =>
-                                                    key(p) ===
-                                                    `${month}-${day}-${time}`,
-                                            )}
-                                            class:selected={promotions.some(
-                                                (p) =>
-                                                    key(p) ===
-                                                    `${month}-${day}-${time}`,
-                                            )}
-                                            onclick={() =>
-                                                toggle({
-                                                    productCode: "weekly_promo",
-                                                    month,
-                                                    day,
-                                                    time,
-                                                    includeFifthReel: false,
-                                                })}
+                                            aria-pressed={inCart}
+                                            class:selected={inCart}
+                                            onclick={() => toggle(p)}
                                         >
-                                            {#if blocked(day, time)}<Lock
-                                                    size={14}
-                                                />{:else if promotions.some((p) => key(p) === `${month}-${day}-${time}`)}<Check
+                                            {#if inCart}<Check
                                                     size={16}
+                                                />{:else if blocked}<Lock
+                                                    size={14}
                                                 />{:else}<span>+</span>{/if}
                                         </button>{/each}{/each}
                             </div>{/if}
@@ -1361,19 +1420,22 @@
                 </strong>
                 {#if isComplete(receipt)}
                     <p>Your payment and booking are confirmed.</p>
-                    <button
-                        class="primary"
-                        onclick={() => location.assign("/checkout")}
-                    >
-                        Make another booking
-                    </button>
-                {:else}
-                    <p>
+                    {@render bookedSlots(true)}
+                {:else if receipt.status === "pending" && !receipt.requiresReview}
+                    {@render bookedSlots(false)}
+                {/if}
+                <div class="payment-actions">
+                    {#if isComplete(receipt)}
+                        <button class="primary" onclick={() => location.assign("/checkout")}>
+                            Make another booking
+                        </button>
+                    {:else}
                         <button disabled={busy} onclick={recover}>
                             Refresh payment status
                         </button>
-                    </p>
-                {/if}
+                    {/if}
+                    {@render whatsappSupport(receipt.orderId)}
+                </div>
                 <div><a href="/">Return to COMDEX</a></div>
             </section>
         {:else if step === 4}<section class="panel payment">
@@ -1407,6 +1469,11 @@
                             )}:{String(remaining % 60).padStart(2, "0")}
                         </p>
                     {/if}
+                    {#if successful}
+                        {@render bookedSlots(true)}
+                    {:else if status?.status === "pending" && !status.requiresReview && remaining > 0}
+                        {@render bookedSlots(false)}
+                    {/if}
                     <div class="payment-actions">
                         {#if resumable}
                             <button class="primary" disabled={busy || polling} onclick={pay}>
@@ -1424,6 +1491,7 @@
                                 Cancel order and start again
                             </button>
                         {/if}
+                        {@render whatsappSupport(order.orderId)}
                     </div>
                 {:else if !busy}
                     <button onclick={recover}>Retry status check</button>
@@ -1451,6 +1519,34 @@
         justify-content: center;
         gap: 8px;
         margin: 16px 0;
+    }
+    .receipt-slots {
+        max-width: 460px;
+        margin: 20px auto;
+        text-align: left;
+    }
+    .receipt-slots h3 {
+        margin-bottom: 8px;
+    }
+    .receipt-slots ul {
+        display: grid;
+        gap: 8px;
+        padding: 0;
+        margin: 0;
+        list-style: none;
+    }
+    .receipt-slots li {
+        display: grid;
+        gap: 4px;
+        padding: 12px 14px;
+        border: 1px solid #e8e4f0;
+        border-radius: 5px;
+        background: #fdfcfe;
+        font-size: 14px;
+    }
+    .receipt-slots span {
+        color: #687181;
+        font-size: 13px;
     }
     button.cancel-order {
         background: #fff4f3;
@@ -1564,7 +1660,8 @@
     .panel h2:first-child {
         margin-top: 0;
     }
-    button {
+    button,
+    .whatsapp-support {
         display: inline-flex;
         align-items: center;
         justify-content: center;
@@ -1580,6 +1677,15 @@
     button:hover:not(:disabled) {
         background: #f4f1fb;
         border-color: #a998d8;
+    }
+    .whatsapp-support {
+        background: #f4faf7;
+        border-color: #b9d8c8;
+        color: #225c47;
+    }
+    .whatsapp-support:hover {
+        background: #e8f5ef;
+        border-color: #83bba2;
     }
     button:disabled {
         cursor: not-allowed;
@@ -1624,10 +1730,19 @@
         margin-top: auto;
         font-size: 23px;
     }
-    .months {
+    .months,
+    .daily-month {
         display: grid;
-        grid-template-columns: 1fr 1fr;
         gap: 10px;
+    }
+    .months {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        align-items: start;
+    }
+    .daily-times {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 6px;
     }
     .months button {
         display: flex;
@@ -1639,12 +1754,18 @@
     .months span {
         font-size: 12px;
     }
-    .months .partial {
-        background: #faf6ed;
-        color: #9a8662;
+    .daily-times button {
+        padding-inline: 6px;
+        align-items: center;
+        text-align: center;
     }
-    .months .booked {
-        background: #eceef2;
+    .daily-times span {
+        font-size: 11px;
+    }
+    @media (max-width: 600px) {
+        .months {
+            grid-template-columns: 1fr;
+        }
     }
     .hint {
         font-size: 13px;

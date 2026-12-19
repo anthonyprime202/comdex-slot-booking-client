@@ -38,7 +38,7 @@ export function shiftDate(value: string, days: number) {
 }
 export const timeLabel = { morning: '9 AM', afternoon: '2 PM', evening: '7 PM' } as const
 const names: Record<ProductCode, string> = {
-  weekly_promo: 'Weekly promotion', daily_promo: 'Full-month promotion', group_membership: 'WhatsApp membership',
+  weekly_promo: 'Weekly promotion', daily_promo: 'Daily promotion', group_membership: 'WhatsApp membership',
 }
 export const productName = (code: ProductCode) => names[code] ?? code
 export const human = (value: string) => value.toLowerCase().replace(/[_.-]/g, ' ').replace(/^./, letter => letter.toUpperCase())

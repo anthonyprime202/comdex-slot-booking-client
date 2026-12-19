@@ -1,11 +1,12 @@
 <script lang="ts">
   import { admin, type OrderDetail } from '../api/admin'
+  import { days } from '../api'
   import { listHref } from './navigation'
   import Resource from './Resource.svelte'
   import Confirm from './Confirm.svelte'
   import Attempts from './Attempts.svelte'
   import Status from './Status.svelte'
-  import { bookingHref, currency, entityHref, fifthLabel, human, productName, shortId, slotLabel, timestamp } from './format'
+  import { bookingHref, currency, entityHref, fifthLabel, human, monthLabel, productName, shortId, slotLabel, timeLabel, timestamp } from './format'
   let { id = '', area: _area }: { id?: string; area?: string } = $props()
   let refresh = $state(0)
   let target = $state<{ item?: string }>()
@@ -25,9 +26,16 @@
     AMOUNT_MISMATCH: 'A payment amount differs from the order total.',
     RECONCILIATION_REQUIRED: 'At least one payment has not been reconciled.',
     CANCELLED_ITEMS_REVIEW_REFUND: 'A cancelled item has a captured payment. Review whether a refund is due.',
+    HISTORICAL_DAILY_TIME_UNKNOWN: 'A historical daily promotion has an unknown publishing time. Check the original booking snapshot.',
   }
   function capturedPayments(data: OrderDetail) {
     return data.payments.filter(payment => payment.status === 'captured' || payment.status === 'refunded')
+  }
+  function dailyPublishingSlot(slots: NonNullable<OrderDetail['items'][number]['booking_snapshot']>) {
+    const first = slots[0]
+    if (first && slots.length === days.length &&
+      slots.every(slot => slot.month === first.month && slot.time === first.time) &&
+      days.every(day => slots.some(slot => slot.day === day))) return first
   }
 </script>
 
@@ -37,7 +45,7 @@
   {#snippet children(data)}
     {@const order = data.order}
     {#if review || data.warnings.length}
-      <section class="admin-warning" aria-label="Order payment review">
+      <section class="admin-warning" aria-label="Order warnings">
         {#if review}<p>Review the payment for a possible refund.</p>{/if}
         {#each data.warnings as warning}<p>{warningLabels[warning] ?? human(warning)}</p>{/each}
         {#each capturedPayments(data) as payment (payment.id)}
@@ -70,11 +78,13 @@
     {#if order.status === 'pending'}<p class="admin-muted">Cancel the entire pending order to release its reserved items.</p>{/if}
     {#each data.items as item (item.id)}
       {@const slots = data.slots.filter(slot => slot.order_item_id === item.id)}
+      {@const dailySlot = item.product_code === 'daily_promo' ? dailyPublishingSlot(item.booking_snapshot ?? slots) : undefined}
       <section class="admin-panel">
         <div class="admin-heading"><h3>{productName(item.product_code)}</h3><Status state={item.status} /></div>
         <dl class="admin-data">
           <div><dt>Original unit price</dt><dd>{currency(item.unit_price)}</dd></div><div><dt>Discount</dt><dd>{currency(item.discount_amount)}</dd></div><div><dt>Fifth-reel surcharge</dt><dd>{currency(item.surcharge_amount)}</dd></div><div><dt>Final item value</dt><dd>{currency(item.total_amount)}</dd></div>
           {#if item.product_code === 'weekly_promo'}<div><dt>Fifth reel</dt><dd>{fifthLabel(item.include_fifth_reel)}</dd></div>{/if}
+          {#if dailySlot}<div><dt>Daily publishing (IST)</dt><dd>{monthLabel(dailySlot.month)} · {timeLabel[dailySlot.time]}</dd></div>{/if}
           {#if item.cancelled_at || item.cancellation_reason}<div><dt>Cancelled (IST)</dt><dd>{timestamp(item.cancelled_at)}</dd></div><div><dt>Cancellation reason</dt><dd>{item.cancellation_reason ?? '—'}</dd></div>{/if}
         </dl>
         {#if slots.length}<details><summary>Current reservations ({slots.length})</summary><ul>{#each slots as slot (slot.id)}<li><a href={bookingHref(slot.month, slot.id)}>{slotLabel(slot)}</a></li>{/each}</ul></details>

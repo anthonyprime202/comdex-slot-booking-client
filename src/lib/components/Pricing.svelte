@@ -28,7 +28,7 @@
     <div class="booking-price">{#if product}{money(product.price)}<span>/month</span>{:else}<span>See pricing in checkout</span>{/if}</div>
     <div class="offer-line">Eligible offers are applied in checkout.</div>
     <ul>{#each plan.features as feature}<li><Check size={17}/><span>{feature}</span></li>{/each}</ul>
-    <div class="booking-details"><div class="publishing"><span><Clock3 size={15}/> Publishing times</span><strong>9:00 AM · 2:00 PM · 7:00 PM</strong></div><p>{plan.booking}</p></div>
+    <div class="booking-details"><div class="publishing"><span><Clock3 size={15}/> {plan.id === 'daily' ? 'Choose one daily time' : 'Publishing times'}</span><strong>9:00 AM · 2:00 PM · 7:00 PM</strong></div><p>{plan.booking}</p></div>
     {#if product?.isActive === false}<p>Currently unavailable</p>{:else}<a class="button primary booking-cta" href={`/checkout?plan=${plan.id}`}>Book {plan.id==='daily'?'Daily':'Weekly'} Plan <ArrowUpRight size={18}/></a>{/if}
    </article>
   {/each}

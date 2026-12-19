@@ -4,11 +4,11 @@ export type Day=typeof days[number]
 export type Time=typeof times[number]
 export type ProductCode = 'weekly_promo' | 'daily_promo' | 'group_membership'
 export interface CatalogProduct { id:string; code:ProductCode; price:number; isActive:boolean }
-export type Promotion={productCode:'weekly_promo';month:string;day:Day;time:Time;includeFifthReel:boolean}|{productCode:'daily_promo';month:string}
-export interface Availability {monthly:{month:string;status:'available'|'partial'|'booked'}[];weekly:{month:string;availableCount:number;bookedSlots:{day:Day;time:Time}[]}[]}
+export type Promotion={productCode:'weekly_promo';month:string;day:Day;time:Time;includeFifthReel:boolean}|{productCode:'daily_promo';month:string;time:Time}
+export interface Availability {monthly:{month:string;status:'available'|'partial'|'booked';availableTimes:Time[]}[];weekly:{month:string;availableCount:number;bookedSlots:{day:Day;month?:string;time?:Time}[]}[]}
 export interface Business {gstin:string;firmName:string;whatsapp:string;email:string}
 export interface QuoteRequest {gstin:string;promotions:Promotion[];includeGroupMembership:boolean}
-export interface QuoteItem {productId:string;productCode:string;discountId:string|null;unitPrice:number;surchargeAmount:number;discountAmount:number;totalAmount:number;slots:{month:string;day:Day;time:Time}[]}
+export interface QuoteItem {productId:string;productCode:string;discountId:string|null;unitPrice:number;surchargeAmount:number;discountAmount:number;totalAmount:number;includeFifthReel?:boolean;slots:{month:string;day:Day;time:Time}[]}
 export interface Quote {items:QuoteItem[];subtotalAmount:number;discountAmount:number;totalAmount:number;currency:'INR'}
 export interface CreateRequest extends QuoteRequest {checkoutId:string;cancellationToken?:string;expectedTotalAmount:number;firmName:string;whatsapp:string;email:string}
 export interface Order {orderId:string;razorpayOrderId:string;amount:number;currency:'INR';keyId:string;expiresAt:string}

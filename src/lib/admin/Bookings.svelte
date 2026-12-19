@@ -4,7 +4,6 @@
   import SkeletonRows from './SkeletonRows.svelte'
   import ScrollTable from './ScrollTable.svelte'
   import { admin, type Booking, type BookingState } from '../api/admin'
-  import { times } from '../api'
   import { ChevronLeft, ChevronRight } from '@lucide/svelte'
   import Resource from './Resource.svelte'
   import Export from './Export.svelte'
@@ -108,6 +107,9 @@
       {#if calendar.warnings.includes('HISTORICAL_FIFTH_REEL_UNKNOWN')}
         <p class="admin-warning">Some historical weekly bookings have an unknown fifth-reel selection. The schedule omits those uncertain dates. Check the original booking records before publishing.</p>
       {/if}
+      {#if calendar.warnings.includes('HISTORICAL_DAILY_TIME_UNKNOWN')}
+        <p class="admin-warning">Some historical daily bookings have an unknown publishing time. Their reservations appear in the recurring grid. Check the original booking records for publishing times.</p>
+      {/if}
       {#if view === 'grid'}
         <div class="admin-heading"><h2>{monthLabel(calendar.month)}</h2><div class="admin-actions">
           <Status state="available" label={calendar.slots.filter(slot => !slot.booking).length + ' available'} />
@@ -118,11 +120,9 @@
         <BookingGrid slots={calendar.slots} {selected} pick={select} />
       {:else}
         <div class="admin-heading"><h2>Reel schedule · {monthLabel(calendar.month)}</h2></div>
-        <p class="admin-muted">Temporarily reserved entries are holds. Full-month entries show reserved inventory. Check the original booking for its publishing commitments.</p>
-        {@const sorted = [...calendar.reels].sort((a, b) => a.date.localeCompare(b.date) || times.indexOf(a.time) - times.indexOf(b.time))}
-        {#if sorted.length}<ScrollTable label="Reel schedule">
+        {#if calendar.reels.length}<ScrollTable label="Reel schedule">
           {@render reelHeader()}
-          <tbody>{#each sorted as reel (reel.date + reel.id)}<tr><td class="nowrap">{dateLabel(reel.date)}</td><td class="nowrap">{timeLabel[reel.time]}</td><td><button onclick={() => select(reel)}>{reel.firm_name}</button></td><td>{reel.product_code === 'daily_promo' ? 'Full-month inventory' : productName(reel.product_code)}</td><td><Status state={reel.status} label={reel.status === 'pending' ? 'Temporarily reserved' : 'Confirmed reservation'} /></td></tr>{/each}</tbody>
+          <tbody>{#each calendar.reels as reel (reel.date + reel.id)}<tr><td class="nowrap">{dateLabel(reel.date)}</td><td class="nowrap">{timeLabel[reel.time]}</td><td><button onclick={() => select(reel)}>{reel.firm_name}</button></td><td>{productName(reel.product_code)}</td><td><Status state={reel.status} label={reel.status === 'pending' ? 'Temporarily reserved' : 'Confirmed reservation'} /></td></tr>{/each}</tbody>
         </ScrollTable>{:else if !loading}<p class="admin-message">No reel entries for this month.</p>{/if}
       {/if}
     {/snippet}
