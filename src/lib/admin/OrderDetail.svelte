@@ -63,6 +63,8 @@
         <div><dt>Reservation expiry (IST)</dt><dd>{timestamp(order.expires_at)}</dd></div>
         <div><dt>Business</dt><dd><a href={entityHref('businesses', data.business.id)}>{data.business.firm_name}</a></dd></div>
         <div><dt>GSTIN</dt><dd>{data.business.gstin}</dd></div>
+        <div><dt>Contact person</dt><dd>{data.business.contact_person || '—'}</dd></div>
+        <div><dt>Products dealt in</dt><dd>{data.business.products_dealt_in || '—'}</dd></div>
         <div><dt>WhatsApp</dt><dd>{data.business.whatsapp}</dd></div>
         <div><dt>Email</dt><dd>{data.business.email}</dd></div>
         {#if order.cancelled_at || order.cancellation_reason}<div><dt>Cancelled (IST)</dt><dd>{timestamp(order.cancelled_at)}</dd></div><div><dt>Cancellation reason</dt><dd>{order.cancellation_reason ?? '—'}</dd></div>{/if}

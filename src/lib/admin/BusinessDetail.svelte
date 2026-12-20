@@ -30,7 +30,9 @@
     <section class="admin-panel">
       <h2>{data.firm_name}</h2>
       <dl class="admin-data">
-        <div><dt>Business ID</dt><dd>{data.id}</dd></div><div><dt>GSTIN</dt><dd>{data.gstin}</dd></div><div><dt>WhatsApp</dt><dd>{data.whatsapp}</dd></div><div><dt>Email</dt><dd><a href={'mailto:' + data.email}>{data.email}</a></dd></div>
+        <div><dt>Business ID</dt><dd>{data.id}</dd></div><div><dt>GSTIN</dt><dd>{data.gstin}</dd></div><div><dt>Contact person</dt><dd>{data.contact_person || '—'}</dd></div>
+        <div><dt>Products dealt in</dt><dd>{data.products_dealt_in || '—'}</dd></div>
+        <div><dt>WhatsApp</dt><dd>{data.whatsapp}</dd></div><div><dt>Email</dt><dd><a href={'mailto:' + data.email}>{data.email}</a></dd></div>
         <div><dt>Registered (IST)</dt><dd>{timestamp(data.created_at)}</dd></div><div><dt>Captured payments</dt><dd>{currency(data.captured_paise)}</dd></div><div><dt>Refunded</dt><dd>{currency(data.refunded_paise)}</dd></div><div><dt>WhatsApp membership</dt><dd>{data.hasMembership ? 'Member' : 'No membership'}</dd></div>
       </dl>
       <BusinessEditor business={data} saved={() => { highlight = 'Contact information saved.'; refresh++ }} />

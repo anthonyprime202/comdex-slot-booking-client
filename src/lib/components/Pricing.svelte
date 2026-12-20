@@ -4,11 +4,18 @@
  import { customUrl, featuredVideo } from '../data/brand'
  import { onMount } from 'svelte'
  import { getProductCatalog, type CatalogProduct } from '../api'
- import { money } from '../checkout/utils'
+ import PlanPrice from './PlanPrice.svelte'
+ import { getOffers, getCheckoutAvailability, type Availability, type PublicOffer } from '../api'
+ let offers = $state<PublicOffer[]>([])
+ let availability = $state<Availability>()
+ const groupOffer = $derived(offers.find(o => o.productCode === 'group_membership'))
+ import { money, discountLabel } from '../checkout/utils'
  let catalog = $state<CatalogProduct[]>([])
  const membership = $derived(catalog.find(product => product.code === 'group_membership'))
  onMount(() => {
    const controller = new AbortController()
+   void getOffers(controller.signal).then(data => offers = data).catch(() => {})
+   void getCheckoutAvailability(controller.signal).then(data => availability = data).catch(() => {})
    void getProductCatalog(controller.signal).then(products => { catalog = products }).catch(() => {})
    return () => controller.abort()
  })
@@ -25,9 +32,9 @@
    {@const product = catalog.find(item => item.code === (plan.id === 'weekly' ? 'weekly_promo' : 'daily_promo'))}
    <article class="booking-card" class:daily={plan.id==='daily'}>
     <div class="card-heading"><h3>{plan.name} Plan</h3><p>{plan.intro}</p></div>
-    <div class="booking-price">{#if product}{money(product.price)}<span>/month</span>{:else}<span>See pricing in checkout</span>{/if}</div>
-    <div class="offer-line">Eligible offers are applied in checkout.</div>
-    <ul>{#each plan.features as feature}<li><Check size={17}/><span>{feature}</span></li>{/each}</ul>
+    <div class="booking-price"><PlanPrice {product} {availability} {offers}/></div>
+    <div class="offer-line">Estimated prices · Final offers confirmed in checkout.</div>
+    <ul>{#each plan.features as feature}<li><Check size={17}/><span>{feature}</span></li>{/each}</ul><p class="access-note">Paid ads excluded. Views are not guaranteed.</p>
     <div class="booking-details"><div class="publishing"><span><Clock3 size={15}/> {plan.id === 'daily' ? 'Choose one daily time' : 'Publishing times'}</span><strong>9:00 AM · 2:00 PM · 7:00 PM</strong></div><p>{plan.booking}</p></div>
     {#if product?.isActive === false}<p>Currently unavailable</p>{:else}<a class="button primary booking-cta" href={`/checkout?plan=${plan.id}`}>Book {plan.id==='daily'?'Daily':'Weekly'} Plan <ArrowUpRight size={18}/></a>{/if}
    </article>
@@ -42,7 +49,7 @@
   <article class="booking-card">
    <div class="card-heading"><span class="eyebrow">THE STEEL COMMUNITY</span><h3>Join India's Steel Community</h3><p>Connect with a nationwide network of steel traders and manufacturers.</p></div>
    <div class="community-price">{#if membership}<strong>{money(membership.price)}</strong>{/if}<span>One-time membership</span></div>
-   <p class="access-note">Group access managed by the COMDEX team.</p>
+   <p class="access-note">Lifetime GST-verified WhatsApp group for steel buyers and sellers. {#if groupOffer}{discountLabel(groupOffer)} off with a qualifying promotion.{/if} Admission managed by COMDEX.</p>
    {#if membership?.isActive === false}<p>Currently unavailable</p>{:else}<a class="button primary booking-cta" href="/checkout?plan=membership">Join the Community <ArrowUpRight size={18}/></a>{/if}
   </article>
   <article class="booking-card">
@@ -53,8 +60,12 @@
  </div>
  </section></div>
  <p class="weekly-note desktop-note">Weekly plan: {plans[0].note}</p>
+ <details><summary>How are promotion and membership discounts applied?</summary>
+   <p>Checkout estimates savings for your schedules. Your GSTIN determines the final quote. Membership is optional and paid separately when purchased alone. {#if groupOffer}Eligible promotions can include {discountLabel(groupOffer)} off membership.{/if}</p>
+ </details>
 </section>
 <style>
+ details{margin-top:24px;color:#ced3eb}summary{cursor:pointer;font-weight:600}
  #plans{min-height:var(--screen);padding-block:32px;--card-padding:24px;--card-gap:20px}
  .booking-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--card-gap);width:100%;max-width:1040px;margin-inline:auto}
  .booking-card{display:flex;flex-direction:column;min-width:0;padding:var(--card-padding);border:1px solid var(--border);border-radius:10px;background:linear-gradient(135deg,#1b1e31,#151928);transition:transform .25s,border-color .25s}
@@ -65,7 +76,6 @@
  .card-heading .eyebrow{display:block;margin-bottom:12px;font-size:9px;letter-spacing:1.6px}
  .booking-price{font-size:42px;font-weight:600;letter-spacing:-1.5px;line-height:1.2;margin-top:22px}
  .offer-line{display:flex;flex-wrap:wrap;align-items:center;gap:10px;min-height:24px;margin-top:8px;font-size:11px;line-height:1.5}
- .booking-price span{font-size:13px;color:#a4a9bd;letter-spacing:0;margin-left:6px;font-weight:400}
  ul{display:grid;gap:12px;border-top:1px solid var(--border);padding:22px 0;margin:22px 0 0;list-style:none}
  li{display:flex;gap:10px;align-items:flex-start;font-size:13px;line-height:1.5;color:#ced0de}
  li :global(svg){flex-shrink:0;color:#af95f6;margin-top:2px}

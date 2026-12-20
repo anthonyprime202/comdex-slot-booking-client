@@ -4,12 +4,16 @@
   let { business, saved }: { business: Business; saved: () => void } = $props()
   let editing = $state(false)
   let firmName = $state('')
+  let contactPerson = $state('')
+  let productsDealtIn = $state('')
   let whatsapp = $state('')
   let email = $state('')
   let feedback = $state('')
   let error = $state('')
   let busy = $state(false)
   function edit() {
+    contactPerson = business.contact_person ?? ''
+    productsDealtIn = business.products_dealt_in ?? ''
     firmName = business.firm_name; whatsapp = business.whatsapp; email = business.email
     error = ''; feedback = ''; editing = true
   }
@@ -20,7 +24,7 @@
     busy = true
     error = ''
     try {
-      const result = await admin.updateBusiness(business.id, { firmName: firmName.trim(), whatsapp: whatsapp.trim(), email: email.trim() })
+      const result = await admin.updateBusiness(business.id, { firmName: firmName.trim(), whatsapp: whatsapp.trim(), email: email.trim(), contactPerson: contactPerson.trim() || undefined, productsDealtIn: productsDealtIn.trim() || undefined })
       if (result.id !== business.id) throw Error('The backend could not confirm the contact update.')
       editing = false
       saved()
@@ -39,6 +43,8 @@
   <form onsubmit={save}>
     <div class="admin-fields">
       <label>Firm name<input required maxlength="200" bind:value={firmName} disabled={busy} /></label>
+      <label>Contact person<input maxlength="120" bind:value={contactPerson} disabled={busy} required={!!business.contact_person} pattern=".*\S.*" /></label>
+      <label>Products dealt in<input maxlength="500" bind:value={productsDealtIn} disabled={busy} required={!!business.products_dealt_in} pattern=".*\S.*" /></label>
       <label>WhatsApp<input type="tel" required pattern={'[+]?[0-9]{10,15}'} bind:value={whatsapp} disabled={busy} /></label>
       <label>Email<input type="email" required maxlength="254" bind:value={email} disabled={busy} /></label>
     </div>

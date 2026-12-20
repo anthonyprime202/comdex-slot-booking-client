@@ -20,8 +20,8 @@ export interface BookingsQuery extends Paging {
 export interface PaymentsQuery extends Search { status?: PaymentState }
 export interface AuditQuery extends Paging { action?: string; entityType?: string; entityId?: string }
 
-export interface Business { id: string; gstin: string; firm_name: string; whatsapp: string; email: string; created_at: string }
-export interface BusinessPatch { firmName?: string; whatsapp?: string; email?: string }
+export interface Business { contact_person: string | null; products_dealt_in: string | null; id: string; gstin: string; firm_name: string; whatsapp: string; email: string; created_at: string }
+export interface BusinessPatch { contactPerson?: string; productsDealtIn?: string; firmName?: string; whatsapp?: string; email?: string }
 export interface BusinessDetail extends Business {
   captured_paise: string; refunded_paise: string; hasMembership: boolean;
   orders: Page<OrderSummary>; bookings: Page<Booking>

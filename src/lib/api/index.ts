@@ -1,5 +1,5 @@
 import {ApiError,request} from './client'
-import type {Availability,QuoteRequest,Quote,CreateRequest,Order,OrderStatus,PaymentResult,EstimateRequest,EstimateResponse,CatalogProduct} from './types'
+import type {Availability,QuoteRequest,Quote,CreateRequest,Order,OrderStatus,PaymentResult,EstimateRequest,EstimateResponse,PublicOffer,CatalogProduct} from './types'
 export * from './types'
 export {ApiError} from './client'
 export {openPayment,loadRazorpay} from './payment'
@@ -26,3 +26,4 @@ export async function cancelOrder(id:string,cancellationToken:string):Promise<Or
 }
 
 export const getCheckoutEstimate=(r:EstimateRequest,signal?:AbortSignal)=>request<EstimateResponse>('/checkout/estimate',r,signal)
+export const getOffers=(signal?:AbortSignal)=>request<PublicOffer[]>('/checkout/offers',undefined,signal)

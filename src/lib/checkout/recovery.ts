@@ -12,9 +12,17 @@ export function readReceiptBookings(orderId: string): ReceiptBooking[] | undefin
   } catch {}
 }
 
-export function saveReceiptBookings(orderId: string, bookings: ReceiptBooking[]) {
+export type ReceiptDetails = { firmName:string; membership:boolean }
+export function readReceiptDetails(orderId: string): ReceiptDetails | undefined {
   try {
-    sessionStorage.setItem(bookingKey, JSON.stringify({ orderId, bookings }))
+    const receipt = JSON.parse(sessionStorage.getItem(bookingKey) || 'null')
+    if (receipt?.orderId === orderId) return receipt.details
+  } catch {}
+}
+
+export function saveReceiptBookings(orderId: string, bookings: ReceiptBooking[], details: ReceiptDetails) {
+  try {
+    sessionStorage.setItem(bookingKey, JSON.stringify({ orderId, bookings, details }))
   } catch {}
 }
 export interface Attempt {

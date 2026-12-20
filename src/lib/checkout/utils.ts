@@ -1,4 +1,6 @@
 import {days,type Promotion} from '../api/types'
+import type { Discount } from '../api/types'
+export const discountLabel = (rule: Discount) => rule.type === 'percentage' ? rule.value + '%' : money(rule.value)
 export const money=(paise:number)=>new Intl.NumberFormat('en-IN',{style:'currency',currency:'INR',minimumFractionDigits:paise%100===0?0:2,maximumFractionDigits:2}).format(paise/100)
 export const monthName=(month:string)=>new Date(month+'T12:00:00').toLocaleDateString('en-IN',{month:'long',year:'numeric'})
 export const timeNames={morning:'9 AM',afternoon:'2 PM',evening:'7 PM'}
