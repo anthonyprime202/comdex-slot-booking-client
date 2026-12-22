@@ -4,7 +4,8 @@
     import { plans, exclusions } from "../data/plans";
     import { readReceiptDetails, type ReceiptDetails } from "./recovery";
     import { getOffers, type PublicOffer } from "../api";
-    import { brand, orderSupportUrl } from "../data/brand";
+    import { orderSupportUrl } from "../data/brand";
+    import { pages, publicPages } from "../data/policies";
     import {
         readAttempt,
         saveAttempt,
@@ -355,7 +356,6 @@
         return [...groups.values()];
     });
     const groupOffer = $derived(offers.find(o => o.productCode === "group_membership"));
-    const policyLink = brand.whatsapp + "?text=" + encodeURIComponent("Please send me the COMDEX booking terms and refund policy before I pay.");
     $effect(() => {
         if (step !== 3) accepted = false;
         window.scrollTo({top:0,behavior:"instant"});
@@ -1236,8 +1236,11 @@
             </div>
             {#if promotions.length}{@render timeline()}{/if}
             <div class="panel terms">
-                <label class="choice"><input type="checkbox" bind:checked={accepted} disabled={busy}/>I agree to the booking terms and refund policy.</label>
-                <a href={policyLink} target="_blank" rel="noopener noreferrer">Request policies on WhatsApp</a>
+                <input id="accept-policies" type="checkbox" bind:checked={accepted} disabled={busy}/>
+                <label for="accept-policies">I agree to the
+                    <a href={pages.terms.path} target="_blank" rel="noopener noreferrer">{pages.terms.title}</a>
+                    and the <a href={pages.refunds.path} target="_blank" rel="noopener noreferrer">{pages.refunds.title}</a>.
+                </label>
             </div>
         {/if}
         {#if step > 1}<button class="back" disabled={busy} onclick={back}><ArrowLeft size={16}/> Back</button>{/if}
@@ -1347,6 +1350,11 @@
                 <a href="/">Return to COMDEX</a>
             </section>{/if}
     </div>
+    <nav class="checkout-policies" aria-label="Policies and contact">
+        {#each publicPages as link}
+            <a href={link.path} target="_blank" rel="noopener noreferrer">{link.title}</a>
+        {/each}
+    </nav>
     <dialog bind:this={cancelDialog} class="cancel-dialog" aria-labelledby="cancel-title" aria-describedby="cancel-description">
         <h2 id="cancel-title">Cancel this order?</h2>
         <p id="cancel-description">Cancelling releases your reserved slots. You’ll return to product selection to start a new order.</p>
@@ -1551,7 +1559,10 @@
     .info div {background:#f7f7fe;border-radius:9px;padding:11px}
     .review,.payment {overflow-wrap:anywhere}
     .strip {display:block;margin-top:6px;border-radius:6px}
-    .terms {padding:13px 16px;flex-wrap:wrap;border:2px solid var(--border);border-radius:13px;font-size:13px}
+    .terms {padding:13px 16px;justify-content:start;border:2px solid var(--border);border-radius:13px;font-size:13px}
+    .terms label {cursor:pointer}
+    .terms a {text-decoration:underline;text-underline-offset:2px}
+    .checkout-policies {display:flex;flex-wrap:wrap;justify-content:center;gap:12px 22px;padding:16px 20px calc(100px + env(safe-area-inset-bottom));font-size:13px}
     .payment,.cancel-dialog {margin:auto;text-align:center;width:min(780px,100%);padding:26px}
     .payment h2 {font-size:24px}
     .payment-symbol {width:60px;height:60px;margin:0 auto 16px;background:#eeedff;color:var(--violet)}
