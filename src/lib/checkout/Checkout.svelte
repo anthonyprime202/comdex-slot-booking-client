@@ -72,12 +72,12 @@
         validGstin,
         timeNames,
     } from "./utils";
+    const initialPlan = new URLSearchParams(location.search).get("plan");
+    let membershipEntry = $state(initialPlan === "membership" &&
+        new URLSearchParams(location.search).get("step") === "business" && !resultId);
+    type PlanMode = "weekly" | "monthly" | null;
     let step = $state(1),
-        mode = $state(
-            new URLSearchParams(location.search).get("plan") === "daily"
-                ? "monthly"
-                : "weekly",
-        ),
+        mode = $state<PlanMode>(initialPlan === "daily" ? "monthly" : initialPlan === "weekly" ? "weekly" : null),
         availability = $state<Availability>(),
         month = $state(""),
         promotions = $state<Promotion[]>([]),
@@ -207,7 +207,7 @@
         return period + " at " + timeNames[p.time] + " in " + monthName(p.month);
     }
     const monthly = $derived(availability?.monthly.find(m => m.month === month));
-    const months = $derived(mode === "monthly" ? availability?.monthly : availability?.weekly);
+    const months = $derived(mode === "monthly" ? availability?.monthly : mode === "weekly" ? availability?.weekly : undefined);
     const remainingCart = $derived(promotions.filter(p => key(p) !== editing));
     const proposed = $derived(draft
         ? editing ? promotions.map(p => key(p) === editing ? draft! : p) : [...promotions, draft]
@@ -283,8 +283,13 @@
         editing = "";
         feedback = message;
     }
-    function choose(value: string, item?: Promotion) {
+    function choose(value: PlanMode, item?: Promotion) {
         mode = value;
+        if (!value) {
+            resetDraft();
+            month = "";
+            return;
+        }
         draft = item ? $state.snapshot(item) : undefined;
         if (item) editing = key(item);
         feedback = "";
@@ -309,6 +314,15 @@
         feedback = "Promotion removed";
     }
     const canContinue = $derived(!draft && !editing && !busy && !estimating && !estimateError && currentPrice && availability && (promotions.length || membership));
+    $effect(() => {
+        if (!membershipEntry) return;
+        if (step !== 1 || uncertain || !membership || error || estimateError) {
+            membershipEntry = false;
+        } else if (canContinue) {
+            membershipEntry = false;
+            proceed();
+        }
+    });
     function proceed() {
         if (!canContinue) return;
         resetDraft();
@@ -324,7 +338,7 @@
     const owned = $derived(confirmed && membership && !membershipPrice);
     const count = $derived(promotions.length + Number(membership && !owned));
     const total = $derived(!count ? money(0) : currentPrice ? money(currentPrice.totalAmount) : "—");
-    const planOffer = $derived(offers.find(o => o.productCode === modeCode(mode)));
+    const planOffer = $derived(offers.find(o => mode && o.productCode === modeCode(mode)));
     const promotionDiscount = $derived.by(() => {
         const items = currentPrice?.items.filter(i => i.productCode !== "group_membership") ?? [];
         const rule = items[0]?.discount;
@@ -1042,7 +1056,9 @@
         </div>
     </header>
     {#if error}<div class="error" role="alert">{error}</div>{/if}
-    {#if step < 4}
+    {#if membershipEntry}
+        <p role="status">Preparing your membership checkout…</p>
+    {:else if step < 4}
       <div class="columns">
         <main>
 
@@ -1058,7 +1074,7 @@
                         {@const value = plan.id === "daily" ? "monthly" : "weekly"}
                         {@const product = catalog.find(p => p.code === modeCode(value))}
                         <button class="package panel" aria-pressed={mode === value} disabled={productDisabled(modeCode(value))}
-                            onclick={() => { if (mode !== value) choose(value); }}>
+                            onclick={() => choose(mode === value ? null : value)}>
                             <span class="row"><strong>{plan.id === "daily" ? "Daily" : "Weekly"}</strong>
                                 <span class="tag">{productDisabled(modeCode(value)) ? "Unavailable" : plan.id === "weekly" ? "MOST BOOKED" : "MAX REACH"}</span>
                                 <span class="radio">{#if mode === value}<Check size={16}/>{/if}</span>
@@ -1071,7 +1087,7 @@
                         </button>
                     {/each}
                 </div>
-                {#if !productDisabled(modeCode(mode))}
+                {#if mode && !productDisabled(modeCode(mode))}
                     <section class="panel schedule">
                         <div class="months">
                             <h2>Publishing month</h2>

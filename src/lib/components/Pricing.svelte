@@ -5,6 +5,7 @@
  import { onMount } from 'svelte'
  import { getProductCatalog, type CatalogProduct } from '../api'
  import PlanPrice from './PlanPrice.svelte'
+ import GroupInvitation from './GroupInvitation.svelte'
  import { getOffers, getCheckoutAvailability, type Availability, type PublicOffer } from '../api'
  let offers = $state<PublicOffer[]>([])
  let availability = $state<Availability>()
@@ -20,6 +21,9 @@
    return () => controller.abort()
  })
 </script>
+{#if membership?.isActive}
+ <GroupInvitation price={membership.price}/>
+{/if}
 <section id="plans" class="section wrap reveal">
  <div class="text-center section-heading">
   <span class="eyebrow">YOUR BRAND. A BIGGER AUDIENCE.</span>
