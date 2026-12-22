@@ -6,16 +6,16 @@
 
   let { price }: { price: number } = $props()
   let dialog: HTMLDialogElement
-  const sessionKey = 'comdex-group-invitation'
-
   onMount(() => {
-    try {
-      if (sessionStorage.getItem(sessionKey)) return
-    } catch { /* Storage may be unavailable in private browsing. */ }
-    if (location.hash || document.querySelector('dialog[open]')) return
+    function restore(event: PageTransitionEvent) {
+      if (event.persisted && !dialog.open) dialog.showModal()
+    }
     dialog.showModal()
-    try { sessionStorage.setItem(sessionKey, 'shown') } catch {}
-    return () => dialog?.close()
+    window.addEventListener('pageshow', restore)
+    return () => {
+      window.removeEventListener('pageshow', restore)
+      dialog?.close()
+    }
   })
 </script>
 

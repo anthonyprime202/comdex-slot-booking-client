@@ -53,7 +53,7 @@ export const pages = {
         'We use WhatsApp for support, promotional previews and community access. Group participants may see your phone number, profile information and messages. Consider what you share in the group.',
         'The website loads fonts from Google Fonts. Requests to external services can include your IP address and browser information. Razorpay, WhatsApp and other linked services have their own privacy practices.'],
       ['Browser storage',
-        'COMDEX uses session storage to remember the membership invitation and help recover interrupted orders. This can include checkout and order references, a cancellation token, payment progress, the firm name, membership selection and schedule details. Clearing session storage can prevent recovery or cancellation from that browser.'],
+        'COMDEX uses session storage to help recover interrupted orders. This can include checkout and order references, a cancellation token, payment progress, the firm name, membership selection and schedule details. Clearing session storage can prevent recovery or cancellation from that browser.'],
       ['Questions or corrections',
         'Contact us to ask about your information or request a correction to business details. Include enough information to identify the relevant business or order. Do not send payment credentials, passwords or one-time codes.'],
     ],

@@ -1349,12 +1349,12 @@
                 <p role="status">{busy ? "Processing…" : ""}</p>
                 <a href="/">Return to COMDEX</a>
             </section>{/if}
-    </div>
-    <nav class="checkout-policies" aria-label="Policies and contact">
+    <nav class="checkout-policies" class:aboveDock={step < 4} aria-label="Policies and contact">
         {#each publicPages as link}
             <a href={link.path} target="_blank" rel="noopener noreferrer">{link.title}</a>
         {/each}
     </nav>
+    </div>
     <dialog bind:this={cancelDialog} class="cancel-dialog" aria-labelledby="cancel-title" aria-describedby="cancel-description">
         <h2 id="cancel-title">Cancel this order?</h2>
         <p id="cancel-description">Cancelling releases your reserved slots. You’ll return to product selection to start a new order.</p>
@@ -1384,7 +1384,7 @@
         color:var(--navy);
         background:#f5f5fc;
     }
-    .checkout-container {max-width:1390px;margin:auto;padding:20px 28px 60px}
+    .checkout-container {max-width:1390px;margin:auto;padding:20px 28px}
     .panel, .cancel-dialog {
         background:white;
         border-radius:18px;
@@ -1562,7 +1562,18 @@
     .terms {padding:13px 16px;justify-content:start;border:2px solid var(--border);border-radius:13px;font-size:13px}
     .terms label {cursor:pointer}
     .terms a {text-decoration:underline;text-underline-offset:2px}
-    .checkout-policies {display:flex;flex-wrap:wrap;justify-content:center;gap:12px 22px;padding:16px 20px calc(100px + env(safe-area-inset-bottom));font-size:13px}
+    .checkout-policies {
+        display:flex;
+        flex-wrap:wrap;
+        justify-content:center;
+        gap:0 22px;
+        margin-top:24px;
+        padding-top:10px;
+        border-top:1px solid var(--border);
+        font-size:12px;
+    }
+    .checkout-policies a {padding:8px 0;color:var(--muted);font-weight:500}
+    .checkout-policies a:hover {color:var(--violet)}
     .payment,.cancel-dialog {margin:auto;text-align:center;width:min(780px,100%);padding:26px}
     .payment h2 {font-size:24px}
     .payment-symbol {width:60px;height:60px;margin:0 auto 16px;background:#eeedff;color:var(--violet)}
@@ -1592,7 +1603,7 @@
         .week {grid-template-columns:50px repeat(7,minmax(0,1fr))}
     }
     @media(max-width:960px) {
-        .checkout-container {padding-bottom:calc(100px + env(safe-area-inset-bottom))}
+        .checkout-policies.aboveDock {padding-bottom:calc(76px + env(safe-area-inset-bottom))}
         main > .back {display:none}
         .dock .back {flex:none;min-height:44px}
         .dock.withBack .link {margin-right:auto;min-height:44px}
@@ -1605,7 +1616,9 @@
         ol li + li::before {width:4vw}
     }
     @media(max-width:690px) {
-        .checkout-container {padding:10px 10px calc(100px + env(safe-area-inset-bottom))}
+        .checkout-container {padding:10px}
+        .checkout-policies {margin-top:16px;gap:0 16px;padding-inline:4px}
+        .checkout-policies a {padding:10px 0}
         .checkout-app {--comdex-logo-width:82px}
         .pair,fieldset,.timeline {grid-template-columns:minmax(0,1fr);gap:9px}
         .panel,header.panel {padding:12px;border-radius:14px}
