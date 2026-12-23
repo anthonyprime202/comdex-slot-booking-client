@@ -1,19 +1,12 @@
 # COMDEX administrative API
 
-Backend-only API, prefix `/api/admin`. No frontend or real financial operation is included.
+All paths below use the `/api/admin` prefix.
 
 ## Deployment
 
-1. Install dependencies with `bun install`.
-2. Copy `.env.example` to your environment configuration; do not overwrite an existing `.env`.
-3. Run `bun run admin:password` in an interactive terminal. Enter a password of 16–256 characters twice. Input is not echoed, accepted as an argument, or logged. Paste the generated `base64url_...` value directly into `ADMIN_PASSWORD_HASH` in `.env` or your deployment secret manager. No quotes or escaping are needed. The value encodes the full Argon2id hash, which the server decodes before verification. Existing raw Argon2id values remain supported. Treat the value as a secret and restart the server after changing its environment.
-4. Set `ADMIN_ALLOWED_ORIGINS` to exact comma-separated frontend origins without paths or trailing slashes. Production requires HTTPS origins and `NODE_ENV=production`. Use a same-origin reverse proxy; `/admin` frontend and `/api` backend should share a site. Local development supports `http://localhost:5173` and `http://localhost:3000`; use the same hostname, not a mixture of localhost and 127.0.0.1.
-5. Review migrations and back up the database, then run `bun run db:migrate` against the intended database. The implementation does not automatically apply migrations, reset data or seed products.
-6. Run `bun run dev` for development; production can run `bun src/index.ts` behind an HTTPS reverse proxy. Restrict direct backend access, limit request sizes, and use a database role with only necessary privileges. The server listens on port 3000.
+Install with `bun install`. Run `bun run admin:password` interactively and set the generated value as `ADMIN_PASSWORD_HASH`. Set exact frontend origins in `ADMIN_ALLOWED_ORIGINS`. Use `bun run dev` locally and see [deployment](deployment.md) for production.
 
-New migrations: `20261219035017_admin_api` and `20261219035158_admin_indexes`. The earlier `20261219025605_slow_impossible_man` migration already existed; it removes the old `free_item` enum value and must be reviewed separately before deployment if old records still use it.
-
-Schema additions: `admin_session`, `admin_login_limit`, `admin_audit`, `refund`; product availability; item cancellation metadata, immutable fifth-reel selection and slot snapshots; payment refund amount and last reconciliation timestamp. Existing products default to active. Existing surviving slots are copied into item snapshots. Historical fifth-reel selection stays null. No historical prices or totals are rewritten. Indexes cover creation dates, order/business/item joins, expiry, booking month, sessions and audit lookup.
+Back up the intended database, review and apply migrations with `bun run db:migrate`. Admin migrations are `20261219035017_admin_api` and `20261219035158_admin_indexes`. Review the earlier `20261219025605_slow_impossible_man` migration if records still use the removed `free_item` enum value. Startup applies no migrations or seed data.
 
 ## Authentication and transport
 
@@ -113,7 +106,7 @@ Legacy daily orders may occupy the full 21 slots. The calendar keeps those reser
 | --- | --- | --- |
 | GET `/businesses` | Pagination, search, dates, direction | Paginated Business |
 | GET `/businesses/:id` | UUID | Business with totals, membership and first history pages |
-| PATCH `/businesses/:id` | At least one of firmName (1–200), email (valid, <=254), whatsapp (10–15 digits, optional +) | Updated Business (camelCase) |
+| PATCH `/businesses/:id` | At least one of firmName (1–200), email (valid, <=254), whatsapp (10–15 digits, optional +), contactPerson (1–120), productsDealtIn (1–500) | Updated Business (camelCase) |
 | GET `/businesses/:id/orders` | Same filters as orders, business scope enforced | Paginated OrderSummary |
 | GET `/businesses/:id/bookings` | Same filters as bookings, business scope enforced | Paginated current Booking |
 
@@ -154,7 +147,7 @@ Reconciliation fetches authoritative gateway payment data, checks relationship a
 
 Refund visibility supports Razorpay Dashboard-initiated refunds. Subscribe to refund.processed plus payment events. The signed webhook retrieves authoritative state and synchronizes refund records; repeated delivery does not duplicate them. GET refunds is cached; use POST reconcile to refresh pending/failed Dashboard operations. Only processed gateway results and authoritative payment cumulative refunds count as confirmed. Refund list timestamps are gateway creation and local reconciliation, not a fabricated processing timestamp.
 
-**No POST refund endpoint.** Safe direct refunds need durable operation intents, supported gateway idempotency and ambiguous-timeout recovery before they can be exposed. This implementation deliberately performs no outbound refund mutations, so there is no admin refund retry that can issue duplicate refunds. Use the Razorpay Dashboard, then reconcile. No partial-refund allocation, manual paid switch or payment bypass is provided.
+Issue refunds in the Razorpay Dashboard, then reconcile the payment through the admin API.
 
 ## Audit and exports
 
@@ -168,13 +161,7 @@ Authenticated GET `/reports/orders.csv`, `/reports/businesses.csv`, `/reports/bo
 
 Integration: create a fresh **empty** PostgreSQL database whose name ends in `_test`, set ADMIN_TEST_DATABASE_URI to it, and run `bun test tests/admin.integration.test.ts` in a separate process. The suite rejects non-empty databases, applies migration SQL only to that test database, creates synthetic fixtures and mocks Razorpay HTTP. It does not drop/reset databases or call the live gateway. Use a new empty test database for each run. Do not combine integration and unit suites in one process because they configure separate environment/module state.
 
-Verified scenarios include shared throttling, rotation/logout/expiration, CSRF and anonymous rejection, read filters and pagination, price changes/disabled products, immutable totals, discount rollback and validation, item/order cancellation and retries, late capture reconciliation, duplicate refund webhooks, concurrent checkout slot uniqueness and captured-versus-refunded dashboard amounts. The original repository had no automated public checkout tests; new integration tests directly exercise its quotation, order creation and webhook functions.
-
-Implementation verification: 17 standalone tests passed; 9 integration scenarios passed separately against a fresh isolated PostgreSQL instance with mocked Razorpay. TypeScript checking, Bun bundling and whitespace checks passed. Default test execution skips the database suite intentionally. The temporary database server was stopped after verification. Production migrations and real financial operations were not executed.
-
-Historical deleted reservations and unknown fifth selections cannot be reconstructed. Pre-migration refund amounts need manual reconciliation. Mismatched gateway amounts are rejected rather than stored as successful attempts; operators should investigate failed reconciliation alongside Razorpay records. No scheduled background reconciler or expiry worker was added: requests perform expiry cleanup, and live booking filters exclude stale holds. Dashboard reports are current-state cohort summaries, not financial settlement reports. Substring searches are parameterized but may require trigram indexing if business volume grows. Direct refunds, optional discount preview and the admin frontend are deferred.
-
-Implementation references: [Bun password API](https://bun.sh/reference/globals/bun/password), [Elysia lifecycle](https://elysiajs.com/essential/life-cycle), [Razorpay refund APIs](https://github.com/razorpay/razorpay-python/blob/master/documents/refund.md).
+Historical deleted reservations and unknown fifth-reel choices cannot be reconstructed. Reconcile legacy refunds and gateway mismatches against Razorpay. Requests clean up expired holds, and live booking lists exclude stale holds.
 
 ## Commercial rollout
 

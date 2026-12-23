@@ -1,6 +1,7 @@
 <script lang="ts">
     import ComdexLogo from "../components/ComdexLogo.svelte";
     import PlanPrice from "../components/PlanPrice.svelte";
+    import GstVerificationResult from "./GstVerificationResult.svelte";
     import { plans, exclusions } from "../data/plans";
     import { readReceiptDetails, type ReceiptDetails } from "./recovery";
     import { getOffers, type PublicOffer } from "../api";
@@ -35,7 +36,7 @@
         ArrowLeft,
         ArrowRight,
         Trash2,
-        Pencil, X, Plus, MessageCircle, ShoppingCart,
+        Pencil, X, Plus, MessageCircle, ShoppingCart, ShieldCheck, LoaderCircle,
     } from "@lucide/svelte";
     import {
         days,
@@ -44,7 +45,7 @@
         type EstimateResponse,
         getCheckoutAvailability,
         getProductCatalog,
-        lookupBusiness,
+        verifyBusiness,
         getCheckoutQuote,
         createOrder,
         cancelOrder,
@@ -58,6 +59,7 @@
         type Order,
         type OrderStatus,
         type Business,
+        type GstVerification,
         type CatalogProduct,
         type ProductCode,
         type Day,
@@ -85,7 +87,9 @@
         membership = $state(true),
         busy = $state(false),
         error = $state(""),
-        lookup = $state(""),
+        verification = $state<GstVerification>(),
+        verifying = $state(false),
+        verificationError = $state(""),
         quote = $state<Quote>(),
         order = $state<Order>(),
         business = $state<Business>({
@@ -94,9 +98,11 @@
             whatsapp: "",
             email: "",
         });
-    let lookupVersion = 0,
-        lookupTimer: ReturnType<typeof setTimeout>,
-        lookupAbort: AbortController | undefined;
+    let verificationRequest: AbortController | undefined;
+    const validBusinessGstin = $derived(validGstin(business.gstin));
+    const gstVerified = $derived(
+        verification?.gstin === business.gstin && verification.registration.active,
+    );
     let attempt = $state(newAttempt());
     let requestFingerprint = "";
     let cancelDialog: HTMLDialogElement;
@@ -315,6 +321,24 @@
         feedback = "Promotion removed";
     }
     const canContinue = $derived(!draft && !editing && !busy && !estimating && !estimateError && currentPrice && availability && (promotions.length || membership));
+    const planContinueHint = $derived.by(() => {
+        if (canContinue) return "";
+        if (!availability) return busy ? "Loading schedules…" : "Retry schedules";
+        if (draft) return editing ? "Save or discard changes" : "Add or discard slot";
+        if (editing) return "Select a slot";
+        if (!promotions.length && !membership) return "Choose a plan";
+        if (estimateError) return "Retry estimate";
+        return "Checking price…";
+    });
+    const businessContinueHint = $derived.by(() => {
+        if (busy) return "Checking price…";
+        if (verifying) return "Verifying GSTIN…";
+        if (verification && !gstVerified) return "Enter an active GSTIN";
+        if (quoteError) return "Use another GSTIN";
+        if (!validBusinessGstin) return "Enter a valid GSTIN";
+        if (verificationError) return "Retry GSTIN verification";
+        return gstVerified ? "" : "Verify GSTIN";
+    });
     $effect(() => {
         if (!membershipEntry) return;
         if (step !== 1 || uncertain || !membership || error || estimateError) {
@@ -513,8 +537,7 @@
             window.removeEventListener("pageshow", restored);
             clearInterval(clock);
             clearTimeout(pollTimer);
-            clearTimeout(lookupTimer);
-            lookupAbort?.abort();
+            verificationRequest?.abort();
             statusAbort.abort();
             catalogAbort.abort();
         };
@@ -526,7 +549,7 @@
         if (order || stage >= 3) return;
         quote = undefined;
         quoteFingerprint = "";
-        if (!validGstin(business.gstin) || (!promotions.length && !membership))
+        if (!gstVerified || (!promotions.length && !membership))
             return;
         const abort = new AbortController();
         const timer = setTimeout(async () => {
@@ -558,57 +581,71 @@
             weekly?.bookedSlots.some(s => s.day === day && !s.time);
     }
     const quickFill = import.meta.env.DEV ? () => {
-        business = {
-            gstin: "27AAAAA0000A1Z2",
-            firmName: "Demo Steel Traders",
+        gstChanged("27AAAAA0000A1Z2");
+        Object.assign(business, {
+            firmName: verification?.registration.firmName || "Demo Steel Traders",
             contactPerson: "Asha Rao",
             whatsapp: "9876543210",
             email: "checkout@example.com",
             productsDealtIn: "TMT bars, wire rod",
-        };
-        gstChanged(true);
+        });
     } : undefined;
-    function gstChanged(immediate = false) {
+    function gstChanged(value: string) {
+        const gstin = value.trim().toUpperCase();
+        if (gstin === business.gstin) return;
         if (business.firmName === autofill) business.firmName = "";
         autofill = "";
-        business.gstin = business.gstin.toUpperCase().trim();
+        business.gstin = gstin;
         error = "";
-        const version = ++lookupVersion;
-        clearTimeout(lookupTimer);
-        lookupAbort?.abort();
-        lookup = "";
-        if (!validGstin(business.gstin)) return;
-        lookup = "Looking up firm name…";
-        lookupTimer = setTimeout(async () => {
-            lookupAbort = new AbortController();
-            try {
-                const result = await lookupBusiness(
-                    business.gstin,
-                    lookupAbort.signal,
-                );
-                if (disposed || version !== lookupVersion) return;
-                if (!business.firmName.trim() && result.firmName) {
-                    autofill = result.firmName;
-                    business.firmName = result.firmName;
-                }
-                lookup = result.firmName ? "Firm found. Check the details below." : "No match found. Enter your firm name.";
-            } catch {
-                if (version === lookupVersion) lookup = "Lookup unavailable. Enter your firm name.";
+        verificationRequest?.abort();
+        verifying = false;
+        verification = undefined;
+        verificationError = "";
+    }
+    async function verifyGstin() {
+        if (!validBusinessGstin || verifying || verification || busy) return;
+        const gstin = business.gstin;
+        const request = new AbortController();
+        verificationRequest = request;
+        verificationError = "";
+        error = "";
+        verifying = true;
+        try {
+            const result = await verifyBusiness(gstin, request.signal);
+            if (request.signal.aborted || gstin !== business.gstin) return;
+            if (result?.gstin !== gstin || typeof result.registration?.active !== "boolean")
+                throw new Error("Unexpected verification response");
+
+            verification = result;
+            if (result.registration.active && result.registration.firmName) {
+                autofill = result.registration.firmName;
+                business.firmName = autofill;
             }
-        }, immediate ? 0 : 350);
+        } catch (e) {
+            if (request.signal.aborted) return;
+            if (e instanceof ApiError && e.status === 404)
+                verificationError = "We couldn’t find this GSTIN in the registration records. Check the number and try again.";
+            else if (e instanceof ApiError && (e.status === 400 || e.status === 422))
+                verificationError = "Enter a valid GSTIN and try again.";
+            else if (e instanceof ApiError && e.status === 429)
+                verificationError = "Too many verification requests. Wait a minute and try again.";
+            else
+                verificationError = "GST verification is temporarily unavailable. Please try again.";
+        } finally {
+            if (verificationRequest === request) {
+                verificationRequest = undefined;
+                verifying = false;
+            }
+        }
     }
     async function review(event: SubmitEvent) {
         event.preventDefault();
         if (busy) return;
         error = "";
-        if (!validGstin(business.gstin)) {
-            error = "Enter a valid GSTIN.";
+        if (!gstVerified || quoteError) {
+            error = quoteError || "Verify an active GSTIN before reviewing your order.";
             return;
         }
-        lookupVersion++;
-        clearTimeout(lookupTimer);
-        lookupAbort?.abort();
-        lookup = "";
         busy = true;
         const current = fingerprint();
         try {
@@ -616,7 +653,7 @@
                 quote && quoteFingerprint === current
                     ? quote
                     : await getCheckoutQuote(payload());
-            if (current !== fingerprint()) return;
+            if (!gstVerified || current !== fingerprint()) return;
             pricingUpdate =
                 estimate &&
                 estimateKey === selectionKey &&
@@ -930,15 +967,16 @@
 {#snippet next(compact = false)}
     {#if step === 1}
         <button class="primary" class:pending={!!draft} disabled={!canContinue} onclick={proceed}>
-            {#if draft}
-                Add or Remove Selected slot
+            {#if planContinueHint}
+                {planContinueHint}
             {:else}
                 {compact ? "Continue" : "Continue to business info"} <ArrowRight size={16}/>
             {/if}
         </button>
     {:else if step === 2}
-        <button class="primary" type="submit" form="business" disabled={busy || !!quoteError}>
-            {busy ? "Checking price…" : "Review order"} <ArrowRight size={16}/>
+        <button class="primary" type="submit" form="business" disabled={!!businessContinueHint}>
+            {#if businessContinueHint}{businessContinueHint}
+            {:else}Review order <ArrowRight size={16}/>{/if}
         </button>
     {:else if step === 3 && quote}
         <button class="primary" disabled={!accepted || busy || !confirmed} onclick={pay}>
@@ -980,10 +1018,18 @@
             {:else if owned}<p class="green">Membership already owned · No charge</p>{/if}
             {#if !count}<p>Choose a schedule or add membership.</p>{/if}
         </div>
+        {#if step >= 2 && gstVerified && verification}
+            <div class="gst-cart-status">
+                <ShieldCheck size={16}/>
+                <span>{verification.sandbox ? "Sample GST check passed" : "GST check passed"}{verification.vendorRisk?.level ? " · " + verification.vendorRisk.level : ""}</span>
+            </div>
+        {/if}
         <div class="row subtotal">Subtotal <b>{currentPrice ? money(currentPrice.subtotalAmount) : count ? "—" : money(0)}</b></div>
-        <div class="row green">{confirmed ? "Confirmed" : "Estimated"} savings
-            <b>{currentPrice ? (currentPrice.discountAmount ? "−" : "") + money(currentPrice.discountAmount) : count ? "—" : money(0)}</b>
-        </div>
+        {#if currentPrice?.discountAmount}
+            <div class="row green">{confirmed ? "Confirmed" : "Estimated"} savings
+                <b>−{money(currentPrice.discountAmount)}</b>
+            </div>
+        {/if}
         <div class="row payable" aria-live="polite">{confirmed ? "Total" : "Estimated total"}
             {#key total}<b>{total}</b>{/key}
         </div>
@@ -1027,6 +1073,7 @@
 
 <div class="checkout-app">
   <div class="checkout-container">
+    <div class="checkout-content">
     <header class="panel">
         <a href="/" aria-label="COMDEX home"><ComdexLogo lightSurface/></a>
         <ol>
@@ -1180,30 +1227,58 @@
                 <div class="row"><h1>Your business details</h1>
                     {#if import.meta.env.DEV}<button disabled={busy} onclick={quickFill}>Quick fill</button>{/if}
                 </div>
-                <p>Enter your GSTIN to look up your firm name and confirm pricing.</p>
+                <p>Verify your GSTIN against GST records before reviewing your order.</p>
             </div>
-            <form id="business" class="panel" onsubmit={review}>
-                <fieldset disabled={busy}>
-                    <div class="wide">
+            <form id="business" class="business-form" onsubmit={review}>
+                <section class="panel" aria-label="GSTIN verification">
+                    <fieldset class="gst-field" disabled={busy}>
                         <label for="gstin">GSTIN</label>
-                        <div class="row">
-                            <input id="gstin" autocomplete="off" maxlength="15" required placeholder="22AAAAA0000A1Z5"
-                                value={business.gstin} oninput={e => {business.gstin = e.currentTarget.value; gstChanged();}}/>
-                            <button type="button" class="primary" disabled={!validGstin(business.gstin)} onclick={() => gstChanged(true)}>Lookup</button>
+                        <div class="row gst-input">
+                            <input id="gstin" autocomplete="off" autocapitalize="characters" spellcheck={false}
+                                maxlength="15" required placeholder="22AAAAA0000A1ZC"
+                                aria-describedby="gst-hint"
+                                aria-invalid={business.gstin.length === 15 && !validBusinessGstin}
+                                bind:value={() => business.gstin, gstChanged}/>
+                            <button type="button" class="primary" class:verified={gstVerified}
+                                disabled={!validBusinessGstin || verifying || !!verification} onclick={verifyGstin}>
+                                {#if verifying}
+                                    <LoaderCircle class="gst-spinner" size={16}/> Verifying…
+                                {:else if gstVerified}
+                                    <ShieldCheck size={16}/> Verified
+                                {:else if verification}
+                                    Checked
+                                {:else}
+                                    Verify GSTIN
+                                {/if}
+                            </button>
                         </div>
-                        {#if business.gstin && !validGstin(business.gstin)}<small>Enter a valid 15-character GSTIN.</small>{/if}
-                        <small role="status">{lookup}</small>
+                        <small id="gst-hint" role="status">
+                            {#if verifying}Checking GST records…
+                            {:else if business.gstin && !validBusinessGstin}Enter a valid 15-character GSTIN.
+                            {:else if !verification && !verificationError}Verify your GSTIN to continue.
+                            {/if}
+                        </small>
+                        {#if verificationError}<p role="alert">{verificationError}</p>{/if}
                         {#if quoteError}<p role="alert">{quoteError}</p>{/if}
-                    </div>
-                    <label>Firm name<input required maxlength="150" pattern=".*\S.*" autocomplete="organization" placeholder="Your registered firm" bind:value={business.firmName}
-                        oninput={() => {autofill = ""; lookupVersion++; clearTimeout(lookupTimer); lookupAbort?.abort(); lookup = "";}}/></label>
+                    </fieldset>
+                    {#if verification}
+                        <GstVerificationResult result={verification}/>
+                    {/if}
+                </section>
+                <fieldset class="panel" disabled={busy}>
+                    <label>Firm name
+                        {#if gstVerified && business.firmName === verification?.registration.firmName}
+                            <span class="gst-source">{verification.sandbox ? "From sample records" : "From GST records"}</span>
+                        {/if}
+                        <input required maxlength="150" pattern=".*\S.*" autocomplete="organization" placeholder="Your registered firm" bind:value={business.firmName}/>
+                    </label>
                     <label>Contact person (optional)<input maxlength="120" autocomplete="name" placeholder="Your name" bind:value={business.contactPerson}/></label>
                     <label>WhatsApp number<input required type="tel" pattern={'(?:[+]91[ \\-]?)?[6-9][0-9]{9}'} placeholder="+91 9876543210" bind:value={business.whatsapp} autocomplete="tel"/></label>
                     <label>Email address<input required type="email" placeholder="you@company.com" bind:value={business.email} autocomplete="email"/></label>
                     <label class="wide">What do you sell? (optional)<input maxlength="500" placeholder="e.g. TMT bars, wire rod, scrap" bind:value={business.productsDealtIn}/></label>
                 </fieldset>
                 <div class="timeline info">
-                    <div><strong>Why GSTIN?</strong><p>We check offer eligibility and existing membership.</p></div>
+                    <div><strong>Why GSTIN?</strong><p>We confirm your GST registration and check offer eligibility.</p></div>
                     <div><strong>Why WhatsApp?</strong><p>We send reel previews here for approval.</p></div>
                     <div><strong>Returning customer?</strong><p>Checkout won’t change your saved business profile.</p></div>
                 </div>
@@ -1349,6 +1424,7 @@
                 <p role="status">{busy ? "Processing…" : ""}</p>
                 <a href="/">Return to COMDEX</a>
             </section>{/if}
+    </div>
     <nav class="checkout-policies" class:aboveDock={step < 4} aria-label="Policies and contact">
         {#each publicPages as link}
             <a href={link.path} target="_blank" rel="noopener noreferrer">{link.title}</a>
@@ -1384,7 +1460,15 @@
         color:var(--navy);
         background:#f5f5fc;
     }
-    .checkout-container {max-width:1390px;margin:auto;padding:20px 28px}
+    .checkout-container {
+        display:grid;
+        grid-template-columns:minmax(0,1fr);
+        grid-template-rows:1fr auto;
+        min-height:100svh;
+        max-width:1390px;
+        margin:auto;
+        padding:20px 28px;
+    }
     .panel, .cancel-dialog {
         background:white;
         border-radius:18px;
@@ -1544,6 +1628,21 @@
     .payable,.payment-total {background:var(--navy);color:white;padding:12px 15px;border-radius:13px;margin:13px 0}
     .payable b,.payment-total {font-size:26px;letter-spacing:-.7px;animation:reveal .2s ease-out}
     .cart .primary {width:100%}
+    .business-form {display:grid;gap:14px;min-width:0}
+    .gst-field {display:block}
+    .gst-input input {text-transform:uppercase}
+    .gst-input input::placeholder {text-transform:none}
+    .gst-input button {flex-shrink:0;white-space:nowrap;min-height:46px;padding-inline:12px}
+    .gst-input .verified:disabled {background:var(--violet);cursor:default}
+    .gst-field [role="alert"] {margin:8px 0 0}
+    .gst-source,.gst-cart-status {color:#126141;background:#e8f8ef;font-weight:650}
+    .gst-source {border-radius:6px;padding:2px 6px;margin-left:4px;font-size:11px}
+    .gst-cart-status {display:flex;align-items:center;gap:7px;padding:9px 11px;border-radius:10px;margin-bottom:12px}
+    .gst-cart-status :global(svg) {flex-shrink:0}
+    @media(prefers-reduced-motion:no-preference) {
+        .gst-input :global(.gst-spinner) {animation:gst-spin .8s linear infinite}
+    }
+    @keyframes gst-spin {to {transform:rotate(360deg)}}
     .draft-note {padding:10px;margin-bottom:10px;background:#f5f4ff;border-radius:10px}
     .preview {flex-wrap:wrap}
     .center {text-align:center;font-size:11px;margin-top:10px}
@@ -1555,8 +1654,8 @@
     fieldset label {margin-bottom:4px}
     fieldset label input {margin-top:4px}
     .timeline {font-size:13px;gap:16px;text-align:left}
-    .info {margin-top:15px;gap:8px}
-    .info div {background:#f7f7fe;border-radius:9px;padding:11px}
+    .info {grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+    .info div {background:white;border-radius:12px;padding:12px}
     .review,.payment {overflow-wrap:anywhere}
     .strip {display:block;margin-top:6px;border-radius:6px}
     .terms {padding:13px 16px;justify-content:start;border:2px solid var(--border);border-radius:13px;font-size:13px}
@@ -1621,6 +1720,7 @@
         .checkout-policies a {padding:10px 0}
         .checkout-app {--comdex-logo-width:82px}
         .pair,fieldset,.timeline {grid-template-columns:minmax(0,1fr);gap:9px}
+        .info {grid-template-columns:minmax(0,1fr)}
         .panel,header.panel {padding:12px;border-radius:14px}
         header.panel {padding:9px;gap:7px}
         .progress {font-size:11px;padding:6px 10px 6px 7px;gap:7px;border-radius:12px;flex:0 1 auto;min-width:0}

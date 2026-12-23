@@ -16,13 +16,9 @@ Each weekly record has `{ month, availableCount, bookedSlots }`. The count is th
 
 `POST /api/orders/:id/cancel` accepts an order UUID in the path and JSON body `{ "cancellationToken": "64 lowercase hexadecimal characters" }`. The capability must be sent in the JSON body, never in URLs, analytics, logs or error reports. No customer account, GSTIN authorization or admin session is used. Responses have `Cache-Control: no-store`.
 
-Before creating a checkout, the frontend must generate 32 cryptographically random bytes and retain the token with that checkout ID for retries and cancellation. For example, `Array.from(crypto.getRandomValues(new Uint8Array(32)), byte => byte.toString(16).padStart(2, '0')).join('')`. Send it as `cancellationToken` in the existing `POST /api/checkout/order` body. The backend stores only its SHA-256 hash, bound to the order in `order_cancellation_capability`. Tokens and hashes are never returned. Keep the capability private and reuse the same token when retrying that checkout ID. Generate a fresh token for a new checkout ID.
+Generate 32 random bytes for each new checkout ID and encode them as 64 lowercase hex characters. Send the token as `cancellationToken` when creating the order and retain it privately for retries. A token-bound order requires the original token. Legacy orders can still be retried and expire normally. They cannot gain cancellation rights retroactively.
 
-The creation field is optional for backward compatibility with existing clients. A token-bound order cannot be retried without its matching token. Legacy orders without a token can still use the old retry, status and expiration flow, but cannot use customer cancellation. Supplying a new token on a legacy retry does not grant cancellation rights or bind that order retroactively.
-
-Cancellation permits only pending orders whose gateway initialization completed. The server fetches the Razorpay order, its payments, and the order again. Both snapshots must agree, the complete payment count must match the gateway attempt count, the order must be unpaid, and every observed attempt must be failed. Created/in-progress, authorized, captured, refunded, unknown, inconsistent or incomplete payment states prevent cancellation. Successful payments discovered during verification are reconciled through the existing payment service. Gateway network errors leave the order unchanged by the cancellation operation.
-
-After gateway verification, the transaction locks the order and rechecks local payment records. Concurrent verification, webhooks and expiration serialize on this lock. An eligible cancellation records the timestamp and fixed reason `Customer abandoned checkout` on the order and placed items, releases inventory through the existing utility, and preserves prices, totals and payment history. Matching-token retries for an already cancelled order return its status without repeating cancellation effects. Paid orders reject customer cancellation.
+The server checks that gateway initialization is complete and both Razorpay order snapshots agree with an unpaid order whose recorded attempts are all failed. It reconciles any successful payments it finds. It then locks and rechecks the local order before releasing inventory. Cancellation preserves prices and payment history. A retry with the same token returns the already cancelled status.
 
 The response matches `GET /api/orders/:id/status`.
 
@@ -44,12 +40,6 @@ interface OrderStatusResponse {
     expiresAt: string;
   };
 }
-```
-
-Example successful response
-
-```json
-{"orderId":"00000000-0000-4000-8000-000000000001","status":"cancelled","paymentStatus":"pending","totalAmount":550000,"currency":"INR","expiresAt":"2026-12-19T08:10:00.000Z","requiresReview":false,"checkout":null}
 ```
 
 `paymentStatus: pending` is the existing status convention when there are no payment records. Validation errors return 422. Missing, incorrect, cross-order or legacy capabilities return 403 `INVALID_CANCELLATION_TOKEN`. Ineligible orders, active payments or ambiguous gateway snapshots return 409 `CANCELLATION_UNRESOLVED`. Gateway verification failures return 502 `PAYMENT_GATEWAY_ERROR`. Payment reconciliation can also return its existing mismatch/invalid-gateway errors. After a conflict, refresh order status to observe any reconciled capture.
@@ -114,60 +104,7 @@ Example request (choose a month currently within the booking window)
 {"promotions":[{"productCode":"weekly_promo","month":"2027-01-01","day":"friday","time":"morning","includeFifthReel":true}],"includeGroupMembership":true}
 ```
 
-Example after commercial approval and activation
-
-```json
-{
-  "isEstimate": true,
-  "items": [
-    {
-      "productId": "00000000-0000-4000-8000-000000000001",
-      "productCode": "weekly_promo",
-      "discountId": "00000000-0000-4000-8000-000000000003",
-      "unitPrice": 500000,
-      "surchargeAmount": 50000,
-      "discountAmount": 50000,
-      "totalAmount": 500000,
-      "includeFifthReel": true,
-      "slots": [
-        {
-          "month": "2027-01-01",
-          "day": "friday",
-          "time": "morning"
-        }
-      ],
-      "discount": {
-        "code": "purchase_savings",
-        "type": "percentage",
-        "value": 10
-      }
-    },
-    {
-      "productId": "00000000-0000-4000-8000-000000000002",
-      "productCode": "group_membership",
-      "discountId": "00000000-0000-4000-8000-000000000003",
-      "unitPrice": 49900,
-      "surchargeAmount": 0,
-      "discountAmount": 49900,
-      "totalAmount": 0,
-      "slots": [],
-      "discount": {
-        "code": "purchase_savings",
-        "type": "percentage",
-        "value": 100
-      }
-    }
-  ],
-  "subtotalAmount": 599900,
-  "discountAmount": 99900,
-  "totalAmount": 500000,
-  "currency": "INR"
-}
-```
-
-The shared quotation engine reads current database prices and offers on every request. Estimates assume no existing membership and exclude all once-per-business discounts. Repeatable discounts preserve ANY qualifying-product semantics, expiration and active checks, per-rule quantity limits, and best-rule selection. The optional fifth-reel surcharge applies only to weekly promotions and requires a fifth occurrence of the selected weekday. Disabled products are rejected. Membership is optional and can be paid, discounted or free with a promotion. For membership alone send an empty promotions array and set `includeGroupMembership` to true. The quote omits an already owned membership from a bundle and returns 409 `MEMBERSHIP_ALREADY_OWNED` for a duplicate standalone purchase.
-
-The endpoint only reads data. It creates no businesses, orders, reservations or payments and does not run expiration writes. Availability can change after the response. Call `/api/checkout/quote` with a validated GSTIN for the authoritative quotation before order creation. Quote and order still require GSTIN.
+Pricing reads current products and offers. Estimates exclude once-per-business discounts and assume no existing membership. Get the authoritative total from `/api/checkout/quote` before creating an order. The quote omits owned membership from a bundle and returns 409 `MEMBERSHIP_ALREADY_OWNED` for a duplicate standalone purchase. For membership alone, send an empty promotions array and `includeGroupMembership: true`.
 
 Errors use `{ "code": "...", "message": "..." }`. Invalid request schemas return 422. Selection errors return 400 with `EMPTY_CART`, `INVALID_MONTH`, `INVALID_SURCHARGE` or `DUPLICATE_SLOT`. Availability and configuration conflicts return 409 with `SLOT_UNAVAILABLE` or `PRODUCT_DISABLED`. Unexpected service failures return 500 without internal details.
 
@@ -211,3 +148,83 @@ Use the offers list for possible savings only. Fixed values are paise and percen
 A weekly (500000) or daily (1800000) promotion qualifies for 10% off each promotion and 100% off one optional WhatsApp membership. Standalone membership costs 49900 paise. The membership rule in the offers list is conditional on a promotion. Round savings per unit to the nearest paise, with halves rounded up. Fifth-reel charges remain outside the discount pending policy confirmation. Read current prices from `GET /api/products`.
 
 The new fields accept nonblank strings up to 120 and 500 characters respectively. Values are trimmed on creation. Existing clients may omit both. A repeat checkout preserves the existing business profile. `GET /api/business/lookup?gstin=...` returns only `{firmName: string | null}`. Local matching and GSTIN format or checksum checks do not establish official verification.
+
+## GSTIN verification
+
+On **Verify GSTIN**, send `POST /api/business/verify` with JSON `{"gstin":"27AAAAA0000A1Z2"}`. Validate the format and checksum first. Reuse the result while the normalized GSTIN is unchanged, clear it on edits, and ignore stale responses. A complete live lookup can use up to 31 provider credits.
+
+HTTP 200 uses `Cache-Control: no-store`. Checkout enables Review for the current GSTIN only when `registration.active` is true. Quote and order payloads are unchanged.
+
+```ts
+type GstVerification = {
+  gstin: string;
+  checkedAt: string; // ISO timestamp of this checkout lookup
+  registrationCached: boolean; // registration was served from the provider's cache
+  registration: {
+    legalName: string;
+    tradeName: string | null;
+    firmName: string; // trade name, falling back to the legal name
+    status: string;
+    active: boolean;
+    registeredOn: string | null; // YYYY-MM-DD
+    taxpayerType: string | null;
+    constitution: string | null;
+    pan: string | null;
+  };
+  address: {
+    principalAddress: string | null;
+    district: string | null;
+    state: string | null;
+    stateCode: string | null;
+    pincode: string | null;
+    stateJurisdiction: null;
+    centreJurisdiction: null;
+  };
+  natureOfBusiness: string[] | null;
+  hsnSac: null;
+  healthScore: { score: number; rating: string | null } | null;
+  vendorRisk: {
+    score: number;
+    level: string | null;
+    recommendation: string | null;
+  } | null;
+  filingHistory: {
+    financialYear: string; // e.g. "2026-27"
+    expectedReturnTypes: string[] | null;
+    totalExpected: number | null;
+    totalFiled: number | null;
+    compliancePercent: number | null;
+    onTimePercent: null;
+    periods: Array<{
+      returnPeriod: string; // MMYYYY
+      returns: Array<{ returnType: string; filedOn: string | null; status: string | null }>;
+    }>;
+  } | null;
+  eligibility: {
+    status: "ineligible" | "undetermined";
+    criteria: {
+      active: boolean;
+      registeredAtLeastTwoYears: boolean | null;
+      filingOnTimeAtLeast75Percent: null;
+      lowVendorRisk: boolean | null;
+    };
+  };
+};
+```
+
+- **Registration and business details** — Show the returned status, taxpayer type and lookup time. Use `registration.firmName` to fill the firm name. Show available address fields and activities. Jurisdictions and HSN/SAC are unavailable.
+- **Scores** — Show available cards. Both scores are out of 100. A higher vendor risk score means lower risk.
+- **Filing** — `compliancePercent` is the percentage filed. The April–March grid shows green ticks for confirmed filings and grey dots where filing is unconfirmed. Due dates and timeliness are unavailable.
+- **Verified Group** — Active GSTIN, two years of registration and low vendor risk are informational checks. A failed criterion yields `ineligible`. Eligibility is otherwise `undetermined` while a criterion is unknown.
+
+| HTTP status | Error code | Meaning |
+| --- | --- | --- |
+| 400 | `INVALID_GSTIN` | Invalid GSTIN format or checksum. |
+| 400 | `INVALID_BODY` | Malformed JSON. |
+| 404 | `GSTIN_NOT_FOUND` | Registration was not found by the provider. |
+| 422 | `VALIDATION_ERROR` | Request body failed schema validation. |
+| 429 | `GST_VERIFICATION_RATE_LIMITED` | More than 15 new lookups were started in a rolling minute on this server process. Concurrent requests for the same GSTIN share one lookup. |
+| 502 or 503 | `GST_PROVIDER_UNAVAILABLE` | Registration lookup failed, timed out, or the provider is unavailable. An issue limited to an optional lookup instead returns HTTP 200 with that section set to null. |
+| 503 | `GST_VERIFICATION_NOT_CONFIGURED` | The server has no GSTIN.cloud API key. |
+
+See the [GSTIN.cloud Developer API reference](https://gstin.cloud/gst-verification-api/#reference) for upstream field definitions and the credit schedule.

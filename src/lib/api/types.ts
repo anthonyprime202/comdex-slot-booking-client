@@ -19,3 +19,55 @@ export interface PaymentResult {razorpay_order_id:string;razorpay_payment_id:str
 
 export type EstimateRequest = Omit<QuoteRequest, "gstin">
 export interface EstimateResponse extends Quote {isEstimate:true}
+
+export interface GstVerification {
+  gstin: string
+  checkedAt: string
+  sandbox: boolean
+  registrationCached: boolean
+  registration: {
+    legalName: string
+    tradeName: string | null
+    firmName: string
+    status: string
+    active: boolean
+    registeredOn: string | null
+    taxpayerType: string | null
+    constitution: string | null
+    pan: string | null
+  }
+  address: {
+    principalAddress: string | null
+    district: string | null
+    state: string | null
+    stateCode: string | null
+    pincode: string | null
+    stateJurisdiction: null
+    centreJurisdiction: null
+  }
+  natureOfBusiness: string[] | null
+  hsnSac: null
+  healthScore: { score: number; rating: string | null } | null
+  vendorRisk: { score: number; level: string | null; recommendation: string | null } | null
+  filingHistory: {
+    financialYear: string
+    expectedReturnTypes: string[] | null
+    totalExpected: number | null
+    totalFiled: number | null
+    compliancePercent: number | null
+    onTimePercent: null
+    periods: {
+      returnPeriod: string
+      returns: { returnType: string; filedOn: string | null; status: string | null }[]
+    }[]
+  } | null
+  eligibility: {
+    status: 'ineligible' | 'undetermined'
+    criteria: {
+      active: boolean
+      registeredAtLeastTwoYears: boolean | null
+      filingOnTimeAtLeast75Percent: null
+      lowVendorRisk: boolean | null
+    }
+  }
+}
